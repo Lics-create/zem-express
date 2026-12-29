@@ -233,6 +233,11 @@ function playerCar(){
   return g;
 }
 var car=playerCar(); scene.add(car);
+var faceTex=new THREE.TextureLoader().load('portrait.png');
+var face=new THREE.Sprite(new THREE.SpriteMaterial({map:faceTex,transparent:true}));
+face.scale.set(1.7,1.7,1);
+face.position.set(0,2.35,0);
+car.add(face);
 
 var P={x:rc(2),z:rc(2),a:0,v:0};
 car.position.set(P.x,0,P.z);
