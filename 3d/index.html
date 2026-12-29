@@ -245,7 +245,7 @@ var keys={l:false,r:false,u:false,d:false};
 var kb={l:false,r:false,u:false,d:false};
 var ptr={};
 function refresh(){
-  keys.l=kb.l||ptr.bl; keys.r=kb.r||ptr.br; keys.u=kb.u||ptr.bu; keys.d=kb.d||ptr.bd;
+  keys.l=kb.l||ptr.l; keys.r=kb.r||ptr.r; keys.u=kb.u||ptr.u; keys.d=kb.d||ptr.d;
   ['l','r','u','d'].forEach(function(k){
     var el=document.getElementById('b'+k);
     if(el) el.classList.toggle('on',!!keys[k]);
