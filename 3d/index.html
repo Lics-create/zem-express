@@ -92,12 +92,43 @@ function makeSurface(N,seed,repX,repY,contrast,roughMin,roughMax,normalStrength)
   return {map:map,rough:rough,norm:norm};
 }
 
-var texAsphaltH=makeSurface(256,11,58,1.8,0.62,0.55,0.95,3.0);
-var texAsphaltV=makeSurface(256,11,1.8,58,0.62,0.55,0.95,3.0);
-var texSand=makeSurface(256,23,120,120,0.42,0.72,1.0,1.4);
-var texPlaster=makeSurface(256,37,2.4,2.4,0.35,0.68,0.96,1.6);
+function makeFacadeTexture(hex){
+  var r=(hex>>16)&255,gc=(hex>>8)&255,b=hex&255;
+  var c=document.createElement('canvas');c.width=c.height=256;var g=c.getContext('2d');
+  g.fillStyle='rgb('+r+','+gc+','+b+')';g.fillRect(0,0,256,256);
+  var seed=(hex%9973)+7;function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
+  for(var st=0;st<26;st++){
+    var sx=rnd()*256,sw=2+rnd()*8;var gr=g.createLinearGradient(0,0,0,256);
+    gr.addColorStop(0,'rgba(40,30,20,0.10)');gr.addColorStop(0.35,'rgba(40,30,20,0.04)');gr.addColorStop(1,'rgba(40,30,20,0)');
+    g.fillStyle=gr;g.fillRect(sx,0,sw,256);
+  }
+  for(var y=0;y<256;y+=64){g.strokeStyle='rgba(30,20,10,0.10)';g.lineWidth=2;g.beginPath();g.moveTo(0,y);g.lineTo(256,y);g.stroke();g.strokeStyle='rgba(255,255,255,0.10)';g.beginPath();g.moveTo(0,y+2);g.lineTo(256,y+2);g.stroke();}
+  for(var i=0;i<1700;i++){var px=rnd()*256,py=rnd()*256,rad=0.5+rnd()*1.4;g.fillStyle=rnd()<0.5?'rgba(255,255,255,0.10)':'rgba(30,20,10,0.09)';g.beginPath();g.arc(px,py,rad,0,7);g.fill();}
+  g.fillStyle='rgba(25,18,12,0.24)';g.fillRect(0,229,256,27);
+  g.fillStyle='rgba(255,255,255,0.12)';g.fillRect(0,228,256,2);
+  var t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1,1);t.anisotropy=aniso;t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t;
+}
+function makeRoofMap(){
+  var c=document.createElement('canvas');c.width=c.height=256;var g=c.getContext('2d');
+  g.fillStyle='#b7b7b7';g.fillRect(0,0,256,256);
+  var seed=19;function rnd(){seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;}
+  for(var y=0;y<256;y+=32){
+    var off=((y/32)%2)*16;
+    for(var x=-32;x<256;x+=32){
+      var px=x+off;var lum=196+Math.round(rnd()*22);
+      g.fillStyle='rgb('+lum+','+lum+','+lum+')';g.fillRect(px+1,y+1,30,30);
+      g.strokeStyle='rgba(38,32,25,0.40)';g.lineWidth=2;g.strokeRect(px+1,y+1,30,29);
+      g.strokeStyle='rgba(255,255,255,0.35)';g.lineWidth=1;g.beginPath();g.moveTo(px+3,y+3);g.lineTo(px+28,y+3);g.stroke();
+    }
+  }
+  var t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(3.2,3.2);t.anisotropy=aniso;t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t;
+}
+var texAsphaltH=makeSurface(256,11,58,1.8,1.02,0.50,1.0,4.0);
+var texAsphaltV=makeSurface(256,11,1.8,58,1.02,0.50,1.0,4.0);
+var texSand=makeSurface(256,23,120,120,0.64,0.70,1.0,2.1);
+var texPlaster=makeSurface(256,37,2.4,2.4,0.42,0.68,0.96,1.8);
 var texRoof=makeSurface(256,51,3.2,3.2,0.3,0.7,0.98,1.2);
-
+texRoof.map=makeRoofMap();
 function pbr(color,tex,normalScale,metal){return new THREE.MeshStandardMaterial({color:color,map:tex.map,normalMap:tex.norm,normalScale:new THREE.Vector2(normalScale,normalScale),roughnessMap:tex.rough,roughness:1.0,metalness:metal||0.0});}
 function lam(c){return new THREE.MeshStandardMaterial({color:c,roughness:0.82,metalness:0.02});}
 function addRim(mat,hex,strength){
@@ -205,7 +236,7 @@ function pushWindows(x,z,w,d,h){
 }
 function addBuilding(x,z,w,d,h){
   var c=palette[(Math.random()*palette.length)|0];
-  if(!wallMats[c]) wallMats[c]=pbr(c,texPlaster,0.55,0.0);
+  if(!wallMats[c]) wallMats[c]=new THREE.MeshStandardMaterial({map:makeFacadeTexture(c),normalMap:texPlaster.norm,normalScale:new THREE.Vector2(0.55,0.55),roughnessMap:texPlaster.rough,roughness:1.0,metalness:0.0});
   addBox(w,h,d,x,h/2,z,wallMats[c]);
   var rc2=roofCols[(Math.random()*roofCols.length)|0];
   if(!roofMats[rc2]) roofMats[rc2]=pbr(rc2,texRoof,0.45,0.0);
@@ -349,7 +380,7 @@ var carGlassMat=new THREE.MeshStandardMaterial({color:0x0c1b2c,roughness:0.08,me
 
 function makeCarModel(color,isPlayer){
   var g=new THREE.Group();
-  var paint=isPlayer?addRim(new THREE.MeshStandardMaterial({color:color,roughness:0.26,metalness:0.58}),0x8fb8ff,0.85):new THREE.MeshStandardMaterial({color:color,roughness:0.34,metalness:0.45});
+  var paint=isPlayer?addRim(new THREE.MeshPhysicalMaterial({color:color,roughness:0.24,metalness:0.50,clearcoat:1.0,clearcoatRoughness:0.08}),0x8fb8ff,0.9):new THREE.MeshStandardMaterial({color:color,roughness:0.34,metalness:0.45});
   var body=new THREE.Mesh(carBodyGeo,paint);body.castShadow=true;body.receiveShadow=true;g.add(body);
   var wl=new THREE.Mesh(carWinGeo,carGlassMat);wl.position.z=CAR_HALF+0.006;g.add(wl);
   var wr=new THREE.Mesh(carWinGeo,carGlassMat);wr.position.z=-CAR_HALF-0.006;g.add(wr);
