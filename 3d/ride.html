@@ -52,6 +52,7 @@ button.on{background:linear-gradient(135deg,#ffbf5c,#ff7b54);color:#1b1208;borde
 .pad.right button:last-child{background:rgba(255,180,80,.82);color:#1c1208;border-color:transparent}
 @media(max-width:420px){.sbox h1{font-size:34px}.mode b{font-size:12px}.mode span{display:none}.pad button{width:58px;height:58px}#minimap{width:112px;height:112px}#speedo{top:calc(212px + env(safe-area-inset-top));font-size:14px}}
 </style>
+<script async src="https://cdn.jsdelivr.net/npm/es-module-shims@1.10.0/dist/es-module-shims.js"></script>
 <script type="importmap">
 {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
 </script>
@@ -82,7 +83,8 @@ function progress(p,msg){fill.style.width=Math.round(p*100)+'%';if(msg)ldmsg.tex
 try{
 const D=window.COTONOU_DATA;
 const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
+const liteMode=window.innerWidth<500||(navigator.hardwareConcurrency&&navigator.hardwareConcurrency<=4);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,liteMode?1.0:1.5));
 renderer.setSize(window.innerWidth,window.innerHeight);
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -123,7 +125,7 @@ scene.background=daySky;
 scene.fog=new THREE.FogExp2(0xd9c1a1,.00048);
 
 const hemi=new THREE.HemisphereLight(0xe2f0ff,0x6f5d4b,1.22);scene.add(hemi);
-const sun=new THREE.DirectionalLight(0xffd4a1,2.8);sun.position.set(850,1350,620);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-780;sun.shadow.camera.right=780;sun.shadow.camera.top=780;sun.shadow.camera.bottom=-780;sun.shadow.camera.near=100;sun.shadow.camera.far=3200;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.5;sun.shadow.radius=3;scene.add(sun);scene.add(sun.target);
+const sun=new THREE.DirectionalLight(0xffd4a1,2.8);sun.position.set(850,1350,620);sun.castShadow=true;sun.shadow.mapSize.set(liteMode?1024:2048,liteMode?1024:2048);sun.shadow.camera.left=-780;sun.shadow.camera.right=780;sun.shadow.camera.top=780;sun.shadow.camera.bottom=-780;sun.shadow.camera.near=100;sun.shadow.camera.far=3200;sun.shadow.bias=-0.0004;sun.shadow.normalBias=0.5;sun.shadow.radius=3;scene.add(sun);scene.add(sun.target);
 const moon=new THREE.DirectionalLight(0x88a4ff,0);moon.position.set(-700,1000,-500);scene.add(moon);
 
 const cityTex=makeSurface(256,91,.085,.085,.46,.68,.96,1.6);
@@ -342,7 +344,7 @@ for(let i=0;i<CAR_N;i++){const p=trafficPaths.length?trafficPaths[Math.floor(Mat
 const lightPos=new Float32Array(CAR_N*6),lightCol=new Float32Array(CAR_N*6);for(let i=0;i<CAR_N;i++){lightCol[i*6]=1.7;lightCol[i*6+1]=1.55;lightCol[i*6+2]=1.15;lightCol[i*6+3]=1.7;lightCol[i*6+4]=.12;lightCol[i*6+5]=.04;}
 const carLightGeo=new THREE.BufferGeometry();carLightGeo.setAttribute('position',new THREE.BufferAttribute(lightPos,3));carLightGeo.setAttribute('color',new THREE.BufferAttribute(lightCol,3));const carLights=new THREE.Points(carLightGeo,new THREE.PointsMaterial({size:3.4,vertexColors:true,transparent:true,opacity:.95,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true,toneMapped:false,fog:false}));carLights.visible=false;carLights.frustumCulled=false;scene.add(carLights);cars.count=carObjs.length;carLightGeo.setDrawRange(0,carObjs.length*2);
 
-const RAIN_N=2400;
+const RAIN_N=liteMode?1000:2400;
 const rainPos=new Float32Array(RAIN_N*6),rainDrops=[];
 for(let i=0;i<RAIN_N;i++){const x=(Math.random()-.5)*1300,z=(Math.random()-.5)*1300,y=Math.random()*280,len=5+Math.random()*10,sp=90+Math.random()*70;rainDrops.push({x,z,y,len,sp});}
 const rainGeo=new THREE.BufferGeometry();rainGeo.setAttribute('position',new THREE.BufferAttribute(rainPos,3));
