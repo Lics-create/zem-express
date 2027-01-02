@@ -36,15 +36,17 @@ canvas{display:block}
 <div class="pad left"><div class="btn" id="bl">&#9664;</div><div class="btn" id="br">&#9654;</div></div>
 <div class="pad right"><div class="btn" id="bd">&#9660;</div><div class="btn" id="bu">&#9650;</div></div>
 <div id="msg">Prépare le moteur 3D…</div>
-<script>
+<script type="importmap">
+{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 (async function(){
 var msg=document.getElementById('msg');
-var THREE;
-try{ THREE=await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js'); }
-catch(e1){
-  try{ THREE=await import('https://unpkg.com/three@0.160.0/build/three.module.js'); }
-  catch(e2){ msg.textContent='Impossible de charger le moteur 3D. Vérifie la connexion et recharge la page.'; return; }
-}
 
 var BLOCK=110, ROAD=14, N=4, RH=ROAD/2;
 var WORLD=ROAD+BLOCK*N;
@@ -53,35 +55,107 @@ function rc(i){ return RH+i*BLOCK; }
 var renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
 renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.12;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
 document.getElementById('gl').appendChild(renderer.domElement);
+var aniso=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+
+function hash2(x,y,seed){var n=Math.sin(x*127.1+y*311.7+seed*74.7)*43758.5453;return n-Math.floor(n);}
+function sm(t){return t*t*(3-2*t);}
+function vnoise(x,y,seed){var xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi;var u=sm(xf),v=sm(yf);var a=hash2(xi,yi,seed),b=hash2(xi+1,yi,seed),c=hash2(xi,yi+1,seed),d=hash2(xi+1,yi+1,seed);return a*(1-u)*(1-v)+b*u*(1-v)+c*(1-u)*v+d*u*v;}
+function fbm2(x,y,seed){var v=0,amp=0.5,f=1,norm=0;for(var o=0;o<4;o++){v+=amp*vnoise(x*f,y*f,seed+o*17);norm+=amp;amp*=0.5;f*=2;}return v/norm;}
+
+function makeSurface(N,seed,repX,repY,contrast,roughMin,roughMax,normalStrength){
+  var H=new Float32Array(N*N),x,y;
+  for(y=0;y<N;y++){for(x=0;x<N;x++){
+    var u=x/N,v=y/N;
+    H[y*N+x]=0.62*fbm2(u*5+seed*0.31,v*5-seed*0.17,seed)+0.38*fbm2(u*19+3.1,v*19+7.7,seed+5);
+  }}
+  var c=document.createElement('canvas');c.width=c.height=N;var ctx=c.getContext('2d');var im=ctx.createImageData(N,N);var d=im.data;
+  for(var i=0,p=0;i<H.length;i++,p+=4){var v2=Math.max(0,Math.min(1,0.74+(H[i]-0.5)*contrast));var g=Math.round(v2*255);d[p]=d[p+1]=d[p+2]=g;d[p+3]=255;}
+  ctx.putImageData(im,0,0);var map=new THREE.CanvasTexture(c);
+  var rc=document.createElement('canvas');rc.width=rc.height=N;var rx=rc.getContext('2d');var rim=rx.createImageData(N,N);var rd=rim.data;
+  for(var i3=0,p3=0;i3<H.length;i3++,p3+=4){var rv=roughMin+(roughMax-roughMin)*H[i3];var rg=Math.round(Math.max(0,Math.min(1,rv))*255);rd[p3]=rd[p3+1]=rd[p3+2]=rg;rd[p3+3]=255;}
+  rx.putImageData(rim,0,0);var rough=new THREE.CanvasTexture(rc);
+  var nc=document.createElement('canvas');nc.width=nc.height=N;var nx=nc.getContext('2d');var nim=nx.createImageData(N,N);var nd=nim.data;
+  for(y=0;y<N;y++){for(x=0;x<N;x++){
+    var idx=y*N+x;var hl=H[y*N+((x-1+N)%N)],hr=H[y*N+((x+1)%N)],hu=H[((y-1+N)%N)*N+x],hd=H[((y+1)%N)*N+x];
+    var dx=(hl-hr)*normalStrength,dy=(hd-hu)*normalStrength,dz=1;var il=1/Math.sqrt(dx*dx+dy*dy+dz*dz);dx*=il;dy*=il;dz*=il;
+    var p4=idx*4;nd[p4]=Math.round((dx*0.5+0.5)*255);nd[p4+1]=Math.round((dy*0.5+0.5)*255);nd[p4+2]=Math.round((dz*0.5+0.5)*255);nd[p4+3]=255;
+  }}
+  nx.putImageData(nim,0,0);var norm=new THREE.CanvasTexture(nc);
+  [map,rough,norm].forEach(function(t){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(repX,repY);t.anisotropy=aniso;t.needsUpdate=true;});
+  map.colorSpace=THREE.SRGBColorSpace;
+  return {map:map,rough:rough,norm:norm};
+}
+
+var texAsphaltH=makeSurface(256,11,58,1.8,0.62,0.55,0.95,3.0);
+var texAsphaltV=makeSurface(256,11,1.8,58,0.62,0.55,0.95,3.0);
+var texSand=makeSurface(256,23,120,120,0.42,0.72,1.0,1.4);
+var texPlaster=makeSurface(256,37,2.4,2.4,0.35,0.68,0.96,1.6);
+var texRoof=makeSurface(256,51,3.2,3.2,0.3,0.7,0.98,1.2);
+
+function pbr(color,tex,normalScale,metal){return new THREE.MeshStandardMaterial({color:color,map:tex.map,normalMap:tex.norm,normalScale:new THREE.Vector2(normalScale,normalScale),roughnessMap:tex.rough,roughness:1.0,metalness:metal||0.0});}
+function lam(c){return new THREE.MeshStandardMaterial({color:c,roughness:0.82,metalness:0.02});}
+function addRim(mat,hex,strength){
+  mat.onBeforeCompile=function(shader){
+    shader.uniforms.uRimColor={value:new THREE.Color(hex)};
+    shader.uniforms.uRimStrength={value:strength};
+    shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 uRimColor; uniform float uRimStrength;').replace('#include <opaque_fragment>','float pRim=pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),4.0);\noutgoingLight+=uRimColor*pRim*uRimStrength;\n#include <opaque_fragment>');
+  };
+  mat.customProgramCacheKey=function(){return 'rim'+hex+strength;};
+  return mat;
+}
+function addBox(w,h,d,x,y,z,color,parent){
+  var mat=(color&&color.isMaterial)?color:lam(color);
+  var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+  m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;(parent||scene).add(m);return m;
+}
 
 var scene=new THREE.Scene();
-scene.background=new THREE.Color(0x8ec9ea);
-scene.fog=new THREE.Fog(0x9fd3ef,130,430);
+var skyC=document.createElement('canvas');skyC.width=2;skyC.height=512;
+var sg=skyC.getContext('2d');var grd=sg.createLinearGradient(0,0,0,512);
+grd.addColorStop(0,'#2d5e90');grd.addColorStop(0.45,'#79aed3');grd.addColorStop(0.72,'#e8bd91');grd.addColorStop(1,'#f6d6aa');
+sg.fillStyle=grd;sg.fillRect(0,0,2,512);
+var skyTex=new THREE.CanvasTexture(skyC);skyTex.colorSpace=THREE.SRGBColorSpace;
+scene.background=skyTex;
+scene.fog=new THREE.FogExp2(0xe3c6a4,0.0026);
 
 var camera=new THREE.PerspectiveCamera(62,window.innerWidth/window.innerHeight,0.1,900);
 
-scene.add(new THREE.HemisphereLight(0xdfeeff,0x8a7a5c,1.05));
-var sun=new THREE.DirectionalLight(0xfff1cf,1.5);
-sun.position.set(120,160,60);
-scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xdfeeff,0x8a7a5c,1.25));
+var sun=new THREE.DirectionalLight(0xffd6a0,2.6);
+sun.position.set(WORLD/2+170,220,WORLD/2+90);
+sun.target.position.set(WORLD/2,0,WORLD/2);
+sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048);
+sun.shadow.camera.left=-280;sun.shadow.camera.right=280;sun.shadow.camera.top=280;sun.shadow.camera.bottom=-280;
+sun.shadow.camera.near=1;sun.shadow.camera.far=700;
+sun.shadow.bias=-0.0005;sun.shadow.normalBias=0.04;sun.shadow.radius=4;
+scene.add(sun);scene.add(sun.target);
+var fill=new THREE.DirectionalLight(0xfff0dc,0.55);fill.position.set(WORLD/2-160,90,WORLD/2-170);scene.add(fill);
 
-function lam(c){ return new THREE.MeshLambertMaterial({color:c}); }
-function addBox(w,h,d,x,y,z,color,parent){
-  var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),lam(color));
-  m.position.set(x,y,z); (parent||scene).add(m); return m;
-}
+var composer=new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene,camera));
+var bloomPass=new UnrealBloomPass(new THREE.Vector2(window.innerWidth,window.innerHeight),0.36,0.55,1.0);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
 
-var ground=new THREE.Mesh(new THREE.PlaneGeometry(1400,1400),lam(0xa3916f));
-ground.rotation.x=-Math.PI/2; ground.position.set(WORLD/2,-0.02,WORLD/2); scene.add(ground);
+var groundMat=pbr(0xb09a76,texSand,0.8,0.0);
+var ground=new THREE.Mesh(new THREE.PlaneGeometry(1400,1400),groundMat);
+ground.rotation.x=-Math.PI/2; ground.position.set(WORLD/2,-0.02,WORLD/2); ground.receiveShadow=true; scene.add(ground);
 
-var roadMat=lam(0x3f3e3c);
-var lineMat=lam(0xd9c46a);
+var roadMatH=pbr(0x58544f,texAsphaltH,0.9,0.02);
+var roadMatV=pbr(0x58544f,texAsphaltV,0.9,0.02);
+var lineMat=new THREE.MeshStandardMaterial({color:0xe0c96c,roughness:0.55,metalness:0.05,emissive:0x3a2d08,emissiveIntensity:0.35});
 for(var i=0;i<=N;i++){
-  var hr=new THREE.Mesh(new THREE.PlaneGeometry(WORLD,ROAD),roadMat);
-  hr.rotation.x=-Math.PI/2; hr.position.set(WORLD/2,0.01,rc(i)); scene.add(hr);
-  var vr=new THREE.Mesh(new THREE.PlaneGeometry(ROAD,WORLD),roadMat);
-  vr.rotation.x=-Math.PI/2; vr.position.set(rc(i),0.012,WORLD/2); scene.add(vr);
+  var hr=new THREE.Mesh(new THREE.PlaneGeometry(WORLD,ROAD),roadMatH);
+  hr.rotation.x=-Math.PI/2; hr.position.set(WORLD/2,0.01,rc(i)); hr.receiveShadow=true; scene.add(hr);
+  var vr=new THREE.Mesh(new THREE.PlaneGeometry(ROAD,WORLD),roadMatV);
+  vr.rotation.x=-Math.PI/2; vr.position.set(rc(i),0.012,WORLD/2); vr.receiveShadow=true; scene.add(vr);
   var hl=new THREE.Mesh(new THREE.PlaneGeometry(WORLD,0.35),lineMat);
   hl.rotation.x=-Math.PI/2; hl.position.set(WORLD/2,0.03,rc(i)); scene.add(hl);
   var vl=new THREE.Mesh(new THREE.PlaneGeometry(0.35,WORLD),lineMat);
@@ -97,21 +171,25 @@ var leafGeo=new THREE.SphereGeometry(2.6,6,4);
 var trunkMat=lam(0x8a6a45), leafA=lam(0x3f7d3a), leafB=lam(0x4f9146);
 function palm(x,z){
   var g=new THREE.Group();
-  var tr=new THREE.Mesh(trunkGeo,trunkMat); tr.position.y=3.5; g.add(tr);
+  var tr=new THREE.Mesh(trunkGeo,trunkMat); tr.position.y=3.5; tr.castShadow=true; tr.receiveShadow=true; g.add(tr);
   for(var k=0;k<4;k++){
     var l=new THREE.Mesh(leafGeo,k%2?leafA:leafB);
-    l.scale.set(1,0.22,1);
+    l.castShadow=true; l.scale.set(1,0.22,1);
     l.position.set(Math.cos(k*1.5708)*1.2,7.05,Math.sin(k*1.5708)*1.2);
     g.add(l);
   }
-  var top=new THREE.Mesh(leafGeo,leafA); top.scale.set(1,0.25,1); top.position.y=7.35; g.add(top);
+  var top=new THREE.Mesh(leafGeo,leafA); top.castShadow=true; top.scale.set(1,0.25,1); top.position.y=7.35; g.add(top);
   g.position.set(x,0,z); scene.add(g);
 }
 
+var wallMats={},roofMats={};
 function addBuilding(x,z,w,d,h){
   var c=palette[(Math.random()*palette.length)|0];
-  addBox(w,h,d,x,h/2,z,c);
-  addBox(w+0.8,0.9,d+0.8,x,h+0.45,z,roofCols[(Math.random()*roofCols.length)|0]);
+  if(!wallMats[c]) wallMats[c]=pbr(c,texPlaster,0.55,0.0);
+  addBox(w,h,d,x,h/2,z,wallMats[c]);
+  var rc2=roofCols[(Math.random()*roofCols.length)|0];
+  if(!roofMats[rc2]) roofMats[rc2]=pbr(rc2,texRoof,0.45,0.0);
+  addBox(w+0.8,0.9,d+0.8,x,h+0.45,z,roofMats[rc2]);
   blocks.push({x1:x-w/2,x2:x+w/2,z1:z-d/2,z2:z+d/2});
 }
 
@@ -188,8 +266,9 @@ function wallTexture(){
   t.wrapS=THREE.RepeatWrapping; t.repeat.set(2,1);
   return t;
 }
-var wall=new THREE.Mesh(new THREE.BoxGeometry(210,7,1.2),new THREE.MeshLambertMaterial({map:wallTexture()}));
-wall.position.set(255,3.5,rc(2)+RH+2); scene.add(wall);
+var wallMat=new THREE.MeshStandardMaterial({map:wallTexture(),roughness:0.86,metalness:0.0});
+var wall=new THREE.Mesh(new THREE.BoxGeometry(210,7,1.2),wallMat);
+wall.castShadow=true; wall.receiveShadow=true; wall.position.set(255,3.5,rc(2)+RH+2); scene.add(wall);
 blocks.push({x1:150,x2:360,z1:rc(2)+RH+1.4,z2:rc(2)+RH+2.6});
 
 // L'arche monumentale
@@ -206,8 +285,10 @@ var carCols=[0xdd5b4c,0x4f8fd6,0xeeb52e,0x7cb463,0xdcdcdc,0xa86cae,0xe08a3c,0x5e
 var traffic=[];
 function simpleCar(color){
   var g=new THREE.Group();
-  addBox(4.2,0.8,1.9,0,0.7,0,color,g);
-  addBox(2.0,0.6,1.6,-0.2,1.35,0,0x1c2a3a,g);
+  var paint=new THREE.MeshStandardMaterial({color:color,roughness:0.34,metalness:0.45});
+  var glass=new THREE.MeshStandardMaterial({color:0x14243a,roughness:0.12,metalness:0.25,emissive:0x07111d,emissiveIntensity:0.25});
+  addBox(4.2,0.8,1.9,0,0.7,0,paint,g);
+  addBox(2.0,0.6,1.6,-0.2,1.35,0,glass,g);
   return g;
 }
 for(var t2=0;t2<10;t2++){
@@ -223,16 +304,24 @@ for(var t2=0;t2<10;t2++){
 // Voiture du joueur
 function playerCar(){
   var g=new THREE.Group();
-  addBox(4.5,0.62,1.95,0,0.72,0,0x2d6cdf,g);
-  addBox(2.3,0.18,1.75,-0.1,1.02,0,0x1b4fae,g);
-  addBox(1.7,0.55,1.55,-0.3,1.3,0,0x14243a,g);
-  addBox(0.4,0.28,1.95,-2.1,1.28,0,0x101010,g);
-  addBox(0.3,0.14,0.4,-2.1,0.42,0,0x101010,g);
-  addBox(0.3,0.14,0.4,2.3,0.42,0,0xfff2b0,g);
-  var wg=new THREE.CylinderGeometry(0.44,0.44,0.36,10);
-  var wm=lam(0x161616);
+  var paint=addRim(new THREE.MeshStandardMaterial({color:0x2468e8,roughness:0.26,metalness:0.58}),0x8fb8ff,0.85);
+  var darkPaint=new THREE.MeshStandardMaterial({color:0x1b4fae,roughness:0.3,metalness:0.5});
+  var glass=new THREE.MeshStandardMaterial({color:0x0c1b2c,roughness:0.08,metalness:0.3,emissive:0x071522,emissiveIntensity:0.4});
+  var tire=new THREE.MeshStandardMaterial({color:0x151515,roughness:0.9,metalness:0.0});
+  var chrome=new THREE.MeshStandardMaterial({color:0xb9c4d0,roughness:0.2,metalness:0.9});
+  var tail=new THREE.MeshStandardMaterial({color:0xff2a1a,roughness:0.28,metalness:0.1,emissive:0xff2200,emissiveIntensity:2.6});
+  var head=new THREE.MeshStandardMaterial({color:0xfff2b0,roughness:0.25,metalness:0.1,emissive:0xffd76a,emissiveIntensity:1.7});
+  addBox(4.5,0.62,1.95,0,0.72,0,paint,g);
+  addBox(2.3,0.18,1.75,-0.1,1.02,0,darkPaint,g);
+  addBox(1.7,0.55,1.55,-0.3,1.3,0,glass,g);
+  addBox(0.4,0.28,1.95,-2.1,1.28,0,darkPaint,g);
+  addBox(0.3,0.14,0.4,-2.1,0.42,0,chrome,g);
+  addBox(0.3,0.14,0.4,2.3,0.42,0,head,g);
+  addBox(0.12,0.22,0.36,-2.3,0.82,0.62,tail,g);
+  addBox(0.12,0.22,0.36,-2.3,0.82,-0.62,tail,g);
+  var wg=new THREE.CylinderGeometry(0.44,0.44,0.36,12);
   [[1.35,1.0],[1.35,-1.0],[-1.45,1.0],[-1.45,-1.0]].forEach(function(p){
-    var w=new THREE.Mesh(wg,wm); w.rotation.x=Math.PI/2; w.position.set(p[0],0.44,p[1]); g.add(w);
+    var w=new THREE.Mesh(wg,tire); w.castShadow=true; w.rotation.x=Math.PI/2; w.position.set(p[0],0.44,p[1]); g.add(w);
   });
   return g;
 }
@@ -371,7 +460,7 @@ function loop(){
   mctx.fillStyle='#ffd166';
   mctx.beginPath(); mctx.arc(P.x*sc,P.z*sc,4,0,7); mctx.fill();
 
-  renderer.render(scene,camera);
+  composer.render();
 }
 loop();
 
@@ -379,6 +468,7 @@ window.addEventListener('resize',function(){
   camera.aspect=window.innerWidth/window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth,window.innerHeight);
+  composer.setSize(window.innerWidth,window.innerHeight);
 });
 })();
 </script>
